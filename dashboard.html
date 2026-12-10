@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tap Battle + Printer Game — Dashboard</title>
+<style>
+  body { font-family: Arial, sans-serif; background:#14161c; color:#eee; margin:0; padding:20px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:16px; margin:22px 0 8px; color:#ffd257; }
+  .card { background:#1e212b; border:1px solid #333848; border-radius:10px; padding:14px 16px; margin-bottom:14px; max-width:760px; }
+  label { display:block; font-size:13px; color:#aab; margin:8px 0 3px; }
+  input[type=text], input[type=number] { width:100%; box-sizing:border-box; padding:8px; border-radius:6px; border:1px solid #444c60; background:#12141a; color:#fff; }
+  .row { display:flex; gap:10px; } .row > div { flex:1; }
+  button { background:#ffd257; color:#14161c; border:0; border-radius:6px; padding:9px 16px; font-weight:bold; cursor:pointer; margin:6px 6px 0 0; }
+  button.grey { background:#3a4054; color:#eee; }
+  button.active { outline:3px solid #4caf7d; }
+  .status { font-size:14px; margin-top:8px; }
+  .ok { color:#4caf7d; } .err { color:#ff6b6b; } .warn { color:#ffd257; }
+  a { color:#7db4ff; }
+  .small { font-size:12px; color:#99a; }
+  ul { margin:6px 0; padding-left:18px; }
+  .queue-item img { width:26px; height:26px; border-radius:50%; vertical-align:middle; margin-right:6px; }
+</style>
+</head>
+<body>
+<h1>Tap Battle + Printer Game</h1>
+<div class="small">Control panel. Keep this page open while you stream.</div>
+
+<div class="card">
+  <h2>1. Choose the game</h2>
+  <button id="mode-battle" onclick="setMode('battle')">Tap Battle</button>
+  <button id="mode-printer" onclick="setMode('printer')">Printer Game</button>
+  <div class="small" style="margin-top:8px">Only one game runs at a time. Switching stops the other one.</div>
+</div>
+
+<div class="card">
+  <h2>2. Connect to your TikTok LIVE</h2>
+  <label>Your TikTok username (no password needed — the program only listens)</label>
+  <input type="text" id="username" placeholder="e.g. yourname">
+  <button onclick="connect()">Connect</button>
+  <button class="grey" onclick="disconnect()">Disconnect</button>
+  <div class="status" id="conn-status">Not connected.</div>
+  <div class="small">Connect while your LIVE is running (or just before). Then start the round below.</div>
+</div>
+
+<div class="card" id="battle-card">
+  <h2>3. Tap Battle controls</h2>
+  <button onclick="roundAction('start')">Start / Resume round</button>
+  <button class="grey" onclick="roundAction('pause')">Pause round</button>
+  <div class="status" id="battle-status"></div>
+  <div class="row">
+    <div><label>Team A name</label><input type="text" id="team_a_name"></div>
+    <div><label>Team B name</label><input type="text" id="team_b_name"></div>
+  </div>
+  <div class="row">
+    <div><label>Team A keyword (comment to join)</label><input type="text" id="team_a_keyword"></div>
+    <div><label>Team B keyword (comment to join)</label><input type="text" id="team_b_keyword"></div>
+  </div>
+  <div class="row">
+    <div><label>Round length (minutes)</label><input type="number" id="round_minutes" min="1" max="30"></div>
+    <div><label>Boost at the end (seconds, points x2)</label><input type="number" id="boost_seconds" min="0" max="300"></div>
+  </div>
+  <button class="grey" onclick="saveBattle()">Save battle settings</button>
+  <div class="small">Saving settings restarts the current round.</div>
+  <div style="margin-top:10px">Game screen for LIVE Studio: <a href="/overlay" target="_blank">/overlay</a></div>
+</div>
+
+<div class="card" id="printer-card">
+  <h2>3. Printer Game</h2>
+  <div class="status" id="printer-status"></div>
+  <div><b>Printing now:</b> <span id="printer-current">—</span></div>
+  <div style="margin-top:6px"><b>Waiting in queue:</b></div>
+  <ul id="printer-queue"></ul>
+  <div><b>Last printed:</b> <span id="printer-last">—</span></div>
+  <div class="row">
+    <div><label>Trigger keyword (comment)</label><input type="text" id="printer_keyword"></div>
+    <div><label>Trigger gift name</label><input type="text" id="printer_gift"></div>
+  </div>
+  <button class="grey" onclick="savePrinter()">Save printer settings</button>
+  <div class="small">Saving settings clears the current print queue.</div>
+  <div style="margin-top:10px">Printer screen for LIVE Studio: <a href="/printer-overlay" target="_blank">/printer-overlay</a></div>
+</div>
+
+<div class="card">
+  <h2>4. Demo mode (no LIVE needed)</h2>
+  <button id="demo-btn" onclick="toggleDemo()">Demo mode: OFF</button>
+  <div class="small" style="margin-top:6px">Fake viewers play the selected game so you can see everything working. In Printer Game demo, fake profile pictures are really saved and sent to the printer.</div>
+</div>
+
+<script>
+let demoOn = false, settingsLoaded = false;
+
+async function post(url, body) {
+  await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})});
+}
+async function setMode(m) { await post('/api/mode', {mode:m}); refresh(); }
+async function connect() { await post('/api/connect', {username: document.getElementById('username').value}); setTimeout(refresh, 600); }
+async function disconnect() { await post('/api/disconnect', {}); refresh(); }
+async function roundAction(a) { await post('/api/round', {action:a}); refresh(); }
+async function toggleDemo() { await post('/api/demo', {on: !demoOn}); refresh(); }
+async function saveBattle() {
+  await post('/api/config', {battle: {
+    team_a_name: document.getElementById('team_a_name').value,
+    team_b_name: document.getElementById('team_b_name').value,
+    team_a_keyword: document.getElementById('team_a_keyword').value,
+    team_b_keyword: document.getElementById('team_b_keyword').value,
+    round_minutes: parseInt(document.getElementById('round_minutes').value || '4'),
+    boost_seconds: parseInt(document.getElementById('boost_seconds').value || '60')
+  }});
+  settingsLoaded = false; refresh();
+}
+async function savePrinter() {
+  await post('/api/config', {printer: {
+    keyword: document.getElementById('printer_keyword').value,
+    gift_name: document.getElementById('printer_gift').value
+  }});
+  settingsLoaded = false; refresh();
+}
+
+function fmtTime(s) { return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); }
+
+async function refresh() {
+  try {
+    const st = await (await fetch('/api/state')).json();
+    document.getElementById('mode-battle').className = st.mode==='battle' ? 'active' : 'grey';
+    document.getElementById('mode-printer').className = st.mode==='printer' ? 'active' : 'grey';
+    const cs = document.getElementById('conn-status');
+    cs.textContent = st.connection.message || st.connection.state;
+    cs.className = 'status ' + (st.connection.state==='connected' ? 'ok' : st.connection.state==='error' ? 'err' : 'warn');
+    const b = st.battle;
+    document.getElementById('battle-status').textContent =
+      'Round ' + b.round + ' — ' + b.phase + ' — ' + fmtTime(b.time_left) + ' left' +
+      (b.boost ? ' — BOOST x2!' : '') +
+      ' — ' + b.team_a.name + ': ' + b.team_a.score + '  vs  ' + b.team_b.name + ': ' + b.team_b.score;
+    const p = st.printer;
+    document.getElementById('printer-status').textContent =
+      'Trigger: gift "' + p.gift_name + '" or comment "' + p.keyword + '" — total printed: ' + p.total_printed;
+    document.getElementById('printer-current').textContent = p.current ? p.current.name : '—';
+    document.getElementById('printer-queue').innerHTML =
+      p.queue.length ? p.queue.map(j => '<li class="queue-item"><img src="'+(j.avatar||'')+'" onerror="this.style.display=\'none\'">' + j.name + ' (' + j.source + ')</li>').join('') : '<li>empty</li>';
+    const lp = p.last_printed;
+    document.getElementById('printer-last').textContent = lp ? (lp.name + ' — ' + lp.message) : '—';
+    demoOn = st.demo;
+    const db = document.getElementById('demo-btn');
+    db.textContent = 'Demo mode: ' + (demoOn ? 'ON' : 'OFF');
+    db.className = demoOn ? 'active' : 'grey';
+    if (!settingsLoaded) {
+      settingsLoaded = true;
+      document.getElementById('team_a_name').value = b.team_a.name;
+      document.getElementById('team_b_name').value = b.team_b.name;
+      document.getElementById('team_a_keyword').value = b.team_a.keyword;
+      document.getElementById('team_b_keyword').value = b.team_b.keyword;
+      document.getElementById('printer_keyword').value = p.keyword;
+      document.getElementById('printer_gift').value = p.gift_name;
+      // round/boost inputs are not in the state snapshot; set defaults once
+      if (!document.getElementById('round_minutes').value) document.getElementById('round_minutes').value = 4;
+      if (!document.getElementById('boost_seconds').value) document.getElementById('boost_seconds').value = b.boost_seconds;
+    }
+  } catch(e) { /* server busy; next tick retries */ }
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
